@@ -1,0 +1,1498 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>برآوردگر آنلاین سامانه هوشمند مدرسه</title>
+
+  <!-- فونت فارسی Vazirmatn و انگلیسی Inter از Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Vazirmatn:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Vazirmatn', 'Inter', 'sans-serif'],
+          },
+          colors: {
+            surface: '#F8FAFC',
+            cobalt: '#1D4ED8',
+            emeraldbrand: '#059669',
+            amberbrand: '#D97706',
+          }
+        }
+      }
+    };
+  </script>
+
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+      font-family: 'Vazirmatn', 'Inter', sans-serif;
+      background-color: #F8FAFC;
+      color: #0F172A;
+      overflow-x: hidden;
+    }
+
+    /* انیمیشن کوتاه و نرم فقط هنگام تغییر مرحله (150ms) */
+    @keyframes stepEnter {
+      from {
+        opacity: 0;
+        transform: translateY(6px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+    .step-enter {
+      animation: stepEnter 0.15s ease-out both;
+    }
+
+    /* کارت قابلیت — تغییر وضعیت درجا بدون رندر مجدد */
+    .option-card {
+      background-color: #FFFFFF;
+      border: 1.5px solid #E2E8F0;
+      transition: border-color 0.14s ease, background-color 0.14s ease, box-shadow 0.14s ease;
+    }
+    .option-card:hover {
+      border-color: #93C5FD;
+    }
+    .option-card.selected {
+      background-color: #EFF6FF;
+      border-color: #1D4ED8;
+      box-shadow: 0 2px 10px rgba(29, 78, 216, 0.08);
+    }
+    .option-card .check-circle {
+      background-color: #FFFFFF;
+      border: 2px solid #CBD5E1;
+      transition: background-color 0.14s ease, border-color 0.14s ease;
+    }
+    .option-card.selected .check-circle {
+      background-color: #1D4ED8;
+      border-color: #1D4ED8;
+    }
+    .option-card .check-icon {
+      opacity: 0;
+      transform: scale(0.7);
+      transition: opacity 0.14s ease, transform 0.14s ease;
+    }
+    .option-card.selected .check-icon {
+      opacity: 1;
+      transform: scale(1);
+    }
+
+    /* کشوی خلاصه انتخاب‌ها (Bottom Sheet / Modal) */
+    .sheet-backdrop {
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.18s ease;
+    }
+    .sheet-backdrop.is-open {
+      opacity: 1;
+      pointer-events: auto;
+    }
+    .sheet-panel {
+      transform: translateY(100%);
+      transition: transform 0.22s cubic-bezier(0.25, 1, 0.5, 1);
+    }
+    .sheet-backdrop.is-open .sheet-panel {
+      transform: translateY(0);
+    }
+    @media (min-width: 640px) {
+      .sheet-panel {
+        transform: translateY(14px) scale(0.98);
+      }
+      .sheet-backdrop.is-open .sheet-panel {
+        transform: translateY(0) scale(1);
+      }
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col selection:bg-blue-100 selection:text-blue-900">
+
+  <!-- =====================================================================
+       هدر فشرده و چسبان: نوار پیشرفت، نقاط مراحل و دکمه کپسولی جمع فعلی
+       ===================================================================== -->
+  <header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200/90">
+    <!-- نوار پیشرفت نازک -->
+    <div class="w-full h-1 bg-slate-100">
+      <div id="top-progress-bar" class="h-full bg-blue-700 transition-all duration-200" style="width: 14%;"></div>
+    </div>
+
+    <div class="max-w-2xl mx-auto px-3.5 sm:px-5 h-14 flex items-center justify-between gap-2">
+      <!-- سمت راست: شماره مرحله + نقاط قابل کلیک -->
+      <div class="flex flex-col gap-1 min-w-0">
+        <span id="header-step-label" class="text-xs font-extrabold text-slate-900">مرحله ۱ از ۷</span>
+        <div id="header-step-dots" class="flex items-center gap-1.5" aria-label="ناوبری مراحل"></div>
+      </div>
+
+      <!-- سمت چپ: دکمه کپسولی (Pill) نمایش لحظه‌ای مبلغ و تعداد -->
+      <button
+        type="button"
+        id="btn-open-summary"
+        class="shrink-0 flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-50 hover:bg-blue-50 border border-slate-200 hover:border-blue-300 transition-colors"
+      >
+        <span id="pill-count" class="px-1.5 py-0.5 rounded-full bg-blue-700 text-white text-[11px] font-bold leading-none">۳</span>
+        <span id="pill-total" class="text-xs sm:text-[13px] font-extrabold text-slate-900">۷ میلیون و ۵۰۰ هزار تومان</span>
+        <svg class="w-3.5 h-3.5 text-slate-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+          <polyline points="6 9 12 15 18 9"></polyline>
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- =====================================================================
+       بدنه اصلی: مراحل ۱ تا ۷ (متمرکز و خلوت)
+       ===================================================================== -->
+  <main id="wizard-main" class="flex-1 w-full max-w-2xl mx-auto px-3.5 sm:px-5 pt-5 pb-28">
+    <!-- کانتینر مراحل ۱ تا ۷ (همه یک‌بار ساخته می‌شوند تا تغییر تیک هیچ پرشی نداشته باشد) -->
+    <div id="steps-container"></div>
+
+    <!-- ===================================================================
+         مرحله ۸: پیش‌فاکتور نهایی، تخفیف چندمدرسه‌ای و خروجی JPG
+         =================================================================== -->
+    <section id="step-8-invoice" class="hidden space-y-4">
+      <div class="flex items-center justify-between gap-2">
+        <div>
+          <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-bold mb-1">
+            آماده دریافت
+          </span>
+          <h1 class="text-lg sm:text-xl font-extrabold text-slate-900">پیش‌فاکتور اختصاصی سامانه مدرسه</h1>
+        </div>
+        <button type="button" id="btn-edit-from-invoice" class="shrink-0 px-3 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-xs font-bold text-slate-700 flex items-center gap-1">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <path d="M9 18l6-6-6-6"></path>
+          </svg>
+          ویرایش
+        </button>
+      </div>
+
+      <!-- ۱. دو فیلد کوتاه و اختیاری در یک ردیف -->
+      <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="input-school-name" class="block text-xs font-bold text-slate-700 mb-1">نام مدرسه (اختیاری)</label>
+            <input id="input-school-name" type="text" placeholder="مثلاً: دبیرستان نمونه دولتی اندیشه" class="w-full px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-blue-700 focus:ring-2 focus:ring-blue-700/15 outline-none text-sm font-medium transition-all" />
+          </div>
+          <div>
+            <label for="input-principal-name" class="block text-xs font-bold text-slate-700 mb-1">نام مدیر محترم (اختیاری)</label>
+            <input id="input-principal-name" type="text" placeholder="مثلاً: جناب آقای محمدی" class="w-full px-3 py-2.5 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-blue-700 focus:ring-2 focus:ring-blue-700/15 outline-none text-sm font-medium transition-all" />
+          </div>
+        </div>
+      </div>
+
+      <!-- ۲. باکس تخفیف سفارش مشترک مدارس همکار -->
+      <div class="bg-white rounded-2xl border border-emerald-200 p-4 shadow-sm space-y-3.5">
+        <div class="flex items-start gap-2.5">
+          <div class="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0 mt-0.5">
+            <svg class="w-4.5 h-4.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+              <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+              <circle cx="9" cy="7" r="4"></circle>
+              <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
+              <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+            </svg>
+          </div>
+          <div>
+            <h2 class="text-sm font-extrabold text-slate-900">تخفیف سفارش مشترک مدارس همکار</h2>
+            <p class="text-xs text-slate-600 mt-0.5 leading-relaxed">
+              اگر با مدارس همکار سفارش دهید، به‌جای پرداخت کامل، با تخفیف ۴۰٪ تا ۵۰٪ محاسبه می‌شود.
+            </p>
+          </div>
+        </div>
+
+        <!-- دکمه‌های عددی بزرگ -->
+        <div id="group-buttons" class="grid grid-cols-2 sm:grid-cols-5 gap-2"></div>
+
+        <!-- کنترلر دقیق برای ۵ مدرسه و بیشتر -->
+        <div id="group-extra-control" class="hidden items-center justify-between bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
+          <span class="text-xs font-bold text-slate-700">تعداد دقیق مدارس همکار:</span>
+          <div class="flex items-center gap-2">
+            <button type="button" id="btn-group-dec" class="w-8 h-8 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 font-bold text-slate-800">−</button>
+            <span id="group-exact-count" class="text-xs font-extrabold text-slate-900 min-w-[60px] text-center">۵ مدرسه</span>
+            <button type="button" id="btn-group-inc" class="w-8 h-8 rounded-lg bg-white border border-slate-200 hover:bg-slate-100 font-bold text-slate-800">+</button>
+          </div>
+        </div>
+
+        <!-- خلاصه ریاضی شفاف -->
+        <div id="invoice-math-summary" class="rounded-xl bg-slate-50 border border-slate-200/80 p-3.5 space-y-2 text-xs sm:text-[13px]"></div>
+      </div>
+
+      <!-- ۳. دکمه‌های دانلود JPG و کپی متن -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        <button type="button" id="btn-download-jpg" class="py-3.5 px-4 rounded-xl bg-blue-700 hover:bg-blue-800 active:scale-[0.99] text-white font-bold text-sm shadow-sm transition-all flex items-center justify-center gap-2">
+          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+            <polyline points="7 10 12 15 17 10"></polyline>
+            <line x1="12" y1="15" x2="12" y2="3"></line>
+          </svg>
+          <span>دانلود تصویر پیش‌فاکتور (JPG)</span>
+        </button>
+
+        <button type="button" id="btn-copy-summary" class="py-3.5 px-4 rounded-xl bg-white hover:bg-slate-50 border border-slate-300 text-slate-800 font-bold text-sm transition-all flex items-center justify-center gap-2">
+          <svg class="w-5 h-5 text-emerald-600" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+            <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+          </svg>
+          <span>کپی متن خلاصه برای ایتا / واتساپ</span>
+        </button>
+      </div>
+
+      <!-- ۴. پیش‌نمایش زنده تصویر پیش‌فاکتور -->
+      <div class="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+            <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+            پیش‌نمایش زنده تصویر پیش‌فاکتور
+          </span>
+          <span class="text-[11px] text-slate-400">کیفیت بالا (JPG)</span>
+        </div>
+        <div class="rounded-xl overflow-hidden border border-slate-200 bg-slate-100 min-h-[220px]">
+          <img id="invoice-preview-img" alt="پیش‌فاکتور سامانه هوشمند مدرسه" class="w-full h-auto block" />
+        </div>
+        <p class="text-[11px] text-slate-500 text-center mt-2.5">
+          در موبایل می‌توانید تصویر بالا را لمس طولانی کرده و ذخیره کنید.
+        </p>
+      </div>
+    </section>
+  </main>
+
+  <!-- =====================================================================
+       نوار دکمه ثابت و فشرده پایین صفحه (مراحل ۱ تا ۷)
+       ===================================================================== -->
+  <footer id="wizard-footer" class="fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur border-t border-slate-200 px-3.5 py-3 shadow-[0_-4px_18px_rgba(15,23,42,0.06)]">
+    <div class="max-w-2xl mx-auto flex items-center justify-between gap-2.5">
+      <button
+        type="button"
+        id="btn-prev-step"
+        class="px-4 py-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-bold text-sm transition-colors flex items-center gap-1.5"
+      >
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+          <path d="M9 18l6-6-6-6"></path>
+        </svg>
+        <span>قبلی</span>
+      </button>
+
+      <button
+        type="button"
+        id="btn-next-step"
+        class="flex-1 py-3 px-5 rounded-xl font-bold text-sm transition-all flex items-center justify-center gap-2"
+      >
+        <span id="btn-next-label">شروع انتخاب امکانات</span>
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+          <path d="M15 18l-6-6 6-6"></path>
+        </svg>
+      </button>
+    </div>
+  </footer>
+
+  <!-- =====================================================================
+       کشو / مودال مشاهده لیست انتخاب‌های تا این لحظه
+       ===================================================================== -->
+  <div id="summary-sheet" class="sheet-backdrop fixed inset-0 z-40 bg-slate-900/45 flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="sheet-panel w-full sm:max-w-md bg-white rounded-t-2xl sm:rounded-2xl shadow-xl overflow-hidden max-h-[82vh] flex flex-col">
+      <div class="px-4 py-3.5 border-b border-slate-100 flex items-center justify-between">
+        <div>
+          <h3 class="text-sm font-extrabold text-slate-900">امکانات انتخاب‌شده تا این لحظه</h3>
+          <p id="sheet-subtitle" class="text-[11px] text-slate-500 mt-0.5"></p>
+        </div>
+        <button type="button" id="btn-close-summary" class="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+
+      <div id="sheet-items-list" class="p-4 overflow-y-auto divide-y divide-slate-100 flex-1 text-xs"></div>
+
+      <div class="px-4 py-3.5 bg-slate-50 border-t border-slate-200 space-y-2">
+        <div id="sheet-savings-row" class="hidden flex items-center justify-between text-xs font-bold text-emerald-700">
+          <span>سود شما از تخفیف‌ها:</span>
+          <span id="sheet-savings"></span>
+        </div>
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-bold text-slate-700">مبلغ فعلی (۱ مدرسه):</span>
+          <span id="sheet-total" class="text-base font-extrabold text-blue-700"></span>
+        </div>
+        <button type="button" id="btn-sheet-go-invoice" class="w-full py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white font-bold text-xs transition-colors">
+          مشاهده پیش‌فاکتور نهایی
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ظرف پیام‌های تایید (Toast) -->
+  <div id="toast-container" class="fixed top-16 left-1/2 -translate-x-1/2 z-50 flex flex-col gap-2 w-[90%] max-w-sm pointer-events-none"></div>
+
+  <script>
+ /* =========================================================================
+       تنظیمات مرکزی (CONFIG)
+       تمام قیمت‌ها به «تومان» (عدد صحیح) و زمان‌ها به «روز کاری» هستند.
+       ========================================================================= */
+    const CONFIG = {
+      brandName: 'سامانه مدیریت مدرسه',
+      invoiceTitle: 'پیش‌فاکتور اختصاصی سامانه مدرسه',
+      usageNote: 'قابل استفاده در روزهای حضوری و غیرحضوری',
+      disclaimer: 'هزینه دامنه، سرور و شارژ پیامک به نام مدرسه و جداگانه محاسبه می‌شود.',
+
+      // تخفیف سفارش مشترک: شروع از ۴۰٪ برای ۲ مدرسه + ۵٪ به ازای هر مدرسه اضافه (تا سقف ۷۰٪)
+      groupTiers: [
+        { min: 1, max: 1, multiplier: 1.0,  discountPercent: 0,  label: '۱ مدرسه' },
+        { min: 2, max: 2, multiplier: 0.6,  discountPercent: 40, label: '۴۰٪ تخفیف همکاری' },
+        { min: 3, max: 3, multiplier: 0.55, discountPercent: 45, label: '۴۵٪ تخفیف همکاری' },
+        { min: 4, max: 4, multiplier: 0.5,  discountPercent: 50, label: '۵۰٪ تخفیف همکاری' },
+        { min: 5, max: 5, multiplier: 0.45, discountPercent: 55, label: '۵۵٪ تخفیف همکاری' },
+        { min: 6, max: 6, multiplier: 0.4,  discountPercent: 60, label: '۶۰٪ تخفیف همکاری' },
+        { min: 7, max: 7, multiplier: 0.35, discountPercent: 65, label: '۶۵٪ تخفیف همکاری' },
+        { min: 8, max: 20, multiplier: 0.3, discountPercent: 70, label: '۷۰٪ تخفیف همکاری' }
+      ],
+
+      // ۷ مرحله با مجموعاً ۱۵ قابلیت
+      steps: [
+        {
+          id: 1,
+          tag: 'حضوری + غیرحضوری',
+          icon: 'shield',
+          question: 'هسته پایه سامانه (الزامی)',
+          hint: '',
+          locked: true,
+          features: [
+            {
+              id: 'f1_auth',
+              title: 'ورود امن و کلاس‌بندی',
+              desc: 'تعریف کلاس‌ها و ورود دانش‌آموز با کد ملی',
+              price: 3000000,
+              discountPercent: 0,
+              days: 2,
+              locked: true
+            },
+            {
+              id: 'f2_code_att',
+              title: 'حضور و غیاب با کد دبیر',
+              desc: 'ثبت حضور فقط با کد اعلامی دبیر',
+              price: 3000000,
+              discountPercent: 0,
+              days: 2,
+              locked: true
+            },
+            {
+              id: 'f3_dashboard',
+              title: 'داشبورد آنی و غیبت موجه',
+              desc: 'لیست لحظه‌ای غایبان + تغییر وضعیت به موجه یا تأخیر',
+              price: 1500000,
+              discountPercent: 0,
+              days: 1,
+              locked: true
+            }
+          ]
+        },
+        {
+          id: 2,
+          tag: 'حضوری + غیرحضوری',
+          icon: 'lock',
+          question: 'ضد تقلب حضور و غیاب',
+          hint: '',
+          locked: false,
+          features: [
+            {
+              id: 'f4_code4',
+              title: 'کد ۴ مرحله‌ای در طول کلاس',
+              desc: 'اعلام تدریجی رقم‌ها توسط دبیر؛ نمایش حضور ابتدا، میانه و پایان',
+              price: 500000,
+              discountPercent: 50,
+              days: 1,
+              badges: [
+                { text: 'پیشنهاد فنی', tone: 'amber' },
+                { text: '۵۰٪ تخفیف', tone: 'emerald' }
+              ],
+              miniPreview: true
+            },
+            {
+              id: 'f5_device_lock',
+              title: 'قفل دستگاه دانش‌آموز',
+              desc: 'ورود هر حساب فقط روی گوشی خود دانش‌آموز',
+              price: 500000,
+              discountPercent: 0,
+              days: 1
+            }
+          ]
+        },
+        {
+          id: 3,
+          tag: 'کاربردی کل سال',
+          icon: 'sms',
+          question: 'پیامک خودکار به اولیا',
+          hint: '',
+          locked: false,
+          features: [
+            {
+              id: 'f6_sms_absent',
+              title: 'پیامک خودکار غیبت',
+              desc: 'ارسال آنی به ولیِ غایب با خط خدماتی',
+              price: 800000,
+              discountPercent: 0,
+              days: 2,
+              badges: [{ text: 'کاربردی', tone: 'amber' }]
+            },
+            {
+              id: 'f7_sms_templates',
+              title: 'قالب‌های آماده اطلاع‌رسانی',
+              desc: 'پیامک خدماتی تعطیلی، امتحان و جلسه (با تاریخ و ساعت)',
+              price: 500000,
+              discountPercent: 50,
+              days: 1,
+              badges: [{ text: '۵۰٪ تخفیف', tone: 'emerald' }]
+            }
+          ]
+        },
+        {
+          id: 4,
+          tag: 'کاربردی کل سال',
+          icon: 'users',
+          question: 'گزارش، نقش‌ها و پنل اولیا',
+          hint: '',
+          locked: false,
+          features: [
+            {
+              id: 'f8_excel',
+              title: 'گزارش‌گیری و خروجی اکسل',
+              desc: 'فیلتر غیبت‌ها + دانلود اکسل آماده چاپ',
+              price: 400000,
+              discountPercent: 50,
+              days: 1,
+              badges: [{ text: '۵۰٪ تخفیف', tone: 'emerald' }]
+            },
+            {
+              id: 'f9_roles',
+              title: 'دسترسی چندنقشه (معاون و دبیر)',
+              desc: 'دسترسی مجزای هر دبیر و معاون به کلاس‌های خود',
+              price: 650000,
+              discountPercent: 0,
+              days: 2
+            },
+            {
+              id: 'f10_parents',
+              title: 'پنل اختصاصی اولیا',
+              desc: 'مشاهده وضعیت حضور و اطلاعیه‌ها توسط والدین',
+              price: 650000,
+              discountPercent: 0,
+              days: 2
+            }
+          ]
+        },
+        {
+          id: 5,
+          tag: 'طول ترم',
+          icon: 'grades',
+          question: 'سیستم نمرات و کارنامه',
+          hint: '',
+          locked: false,
+          features: [
+            {
+              id: 'f11_grades',
+              title: 'ثبت نمره، اکسل و کارنامه',
+              desc: 'ثبت نمره دستی یا اکسل + کارنامه و نمودار پیشرفت',
+              price: 1100000,
+              discountPercent: 0,
+              days: 3
+            },
+            {
+              id: 'f12_ai_grades',
+              title: 'تبدیل متن خام به نمره (AI)',
+              desc: 'تبدیل متن ساده (مثل «علی ۱۸، رضا غایب») به جدول نمره',
+              price: 1000000,
+              discountPercent: 50,
+              days: 2,
+              dependsOn: 'f11_grades',
+              dependsNote: 'سیستم نمرات خودکار فعال می‌شود',
+              badges: [
+                { text: '۵۰٪ تخفیف', tone: 'emerald' },
+                { text: 'هوش مصنوعی', tone: 'blue' }
+              ]
+            }
+          ]
+        },
+        {
+          id: 6,
+          tag: 'صرفه‌جویی در وقت',
+          icon: 'sparkles',
+          question: 'دستیار هوشمند مدیر',
+          hint: '',
+          locked: false,
+          features: [
+            {
+              id: 'f13_ai_manager',
+              title: 'هشدار غیبت مکرر و نگارش اطلاعیه (AI)',
+              desc: 'شناسایی پرغیبت‌ها + تبدیل یادداشت کوتاه به اطلاعیه رسمی',
+              price: 800000,
+              discountPercent: 50,
+              days: 1,
+              badges: [
+                { text: '۵۰٪ تخفیف', tone: 'emerald' },
+                { text: 'هوش مصنوعی', tone: 'blue' }
+              ]
+            }
+          ]
+        },
+        {
+          id: 7,
+          tag: 'روزهای غیرحضوری',
+          icon: 'video',
+          question: 'کلاس آنلاین و تکالیف',
+          hint: '',
+          locked: false,
+          features: [
+            {
+              id: 'f14_live',
+              title: 'پخش زنده دبیر + چت و تخته',
+              desc: 'صدا، تصویر و تخته دبیر (نیازمند سرور اختصاصی)',
+              price: 1800000,
+              discountPercent: 0,
+              days: 4
+            },
+            {
+              id: 'f15_homework',
+              title: 'ارسال و بررسی تکالیف',
+              desc: 'تعریف تمرین، آپلود فایل دانش‌آموز و بررسی تحویل',
+              price: 650000,
+              discountPercent: 0,
+              days: 2
+            }
+          ]
+        }
+      ]
+    };
+
+    /* =========================================================================
+       توابع کمکی فرمت فارسی اعداد، قیمت‌ها (بدون اعشار) و آیکون‌های SVG
+       ========================================================================= */
+    const FA_DIGITS = ['۰', '۱', '۲', '۳', '۴', '۵', '۶', '۷', '۸', '۹'];
+
+    function toFa(val) {
+      return String(val).replace(/\d/g, d => FA_DIGITS[Number(d)]);
+    }
+
+    function formatPrice(toman) {
+      const n = Math.round(Number(toman) || 0);
+      if (n <= 0) return 'رایگان';
+      const millions = Math.floor(n / 1000000);
+      const thousands = Math.round((n % 1000000) / 1000);
+      if (millions === 0) {
+        return `${toFa(thousands.toLocaleString('en-US'))} هزار تومان`;
+      }
+      if (thousands === 0) {
+        return `${toFa(millions.toLocaleString('en-US'))} میلیون تومان`;
+      }
+      return `${toFa(millions.toLocaleString('en-US'))} میلیون و ${toFa(thousands.toLocaleString('en-US'))} هزار تومان`;
+    }
+
+    function formatExactToman(toman) {
+      return `${toFa(Math.round(Number(toman) || 0).toLocaleString('en-US'))} تومان`;
+    }
+
+    function getFinalPrice(feat) {
+      if (!feat.discountPercent) return feat.price;
+      return Math.round(feat.price * (100 - feat.discountPercent) / 100);
+    }
+
+    function getShamsiDate() {
+      try {
+        return new Intl.DateTimeFormat('fa-IR', { year: 'numeric', month: 'long', day: 'numeric' }).format(new Date());
+      } catch (e) {
+        return toFa(new Date().toISOString().slice(0, 10));
+      }
+    }
+
+    function getGroupTier(n) {
+      return CONFIG.groupTiers.find(t => n >= t.min && n <= t.max) || CONFIG.groupTiers[0];
+    }
+
+    function getStepIconSVG(name) {
+      const icons = {
+        shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path><polyline points="9 12 11 14 15 10"></polyline>',
+        lock: '<rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path>',
+        sms: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>',
+        users: '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path><circle cx="9" cy="7" r="4"></circle><path d="M23 21v-2a4 4 0 0 0-3-3.87"></path><path d="M16 3.13a4 4 0 0 1 0 7.75"></path>',
+        grades: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line>',
+        sparkles: '<path d="M12 3l1.9 5.8a2 2 0 0 0 1.3 1.3L21 12l-5.8 1.9a2 2 0 0 0-1.3 1.3L12 21l-1.9-5.8a2 2 0 0 0-1.3-1.3L3 12l5.8-1.9a2 2 0 0 0 1.3-1.3L12 3z"></path>',
+        video: '<polygon points="23 7 16 12 23 17 23 7"></polygon><rect x="1" y="5" width="15" height="14" rx="2" ry="2"></rect>'
+      };
+      return `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${icons[name] || icons.shield}</svg>`;
+    }
+
+    function showToast(message) {
+      const container = document.getElementById('toast-container');
+      const el = document.createElement('div');
+      el.className = 'pointer-events-auto bg-emerald-700 text-white px-4 py-2.5 rounded-xl shadow-lg text-xs font-bold flex items-center gap-2 transition-all duration-200 opacity-0 -translate-y-2';
+      el.innerHTML = `<svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><polyline points="20 6 9 17 4 12"></polyline></svg><span>${message}</span>`;
+      container.appendChild(el);
+      requestAnimationFrame(() => el.classList.remove('opacity-0', '-translate-y-2'));
+      setTimeout(() => {
+        el.classList.add('opacity-0', '-translate-y-2');
+        setTimeout(() => el.remove(), 220);
+      }, 2400);
+    }
+
+    /* =========================================================================
+       وضعیت برنامه و ایندکس قابلیت‌ها
+       ========================================================================= */
+    const allFeatures = [];
+    const featureMap = new Map();
+
+    CONFIG.steps.forEach(step => {
+      step.features.forEach(f => {
+        const entry = { ...f, stepId: step.id };
+        allFeatures.push(entry);
+        featureMap.set(f.id, entry);
+      });
+    });
+
+    const state = {
+      currentStep: 1, // 1..7 و 8 برای پیش‌فاکتور
+      selectedIds: new Set(allFeatures.filter(f => f.locked).map(f => f.id)),
+      schoolName: '',
+      principalName: '',
+      schoolCount: 1,
+      lastInvoiceUrl: ''
+    };
+
+    /* =========================================================================
+       محاسبه‌گر دقیق مالی
+       ========================================================================= */
+    function computeTotals() {
+      let count = 0;
+      let days = 0;
+      let originalSingle = 0;
+      let discountedSingle = 0;
+
+      allFeatures.forEach(f => {
+        if (state.selectedIds.has(f.id)) {
+          count++;
+          days += f.days;
+          originalSingle += f.price;
+          discountedSingle += getFinalPrice(f);
+        }
+      });
+
+      const featureSavings = Math.max(0, originalSingle - discountedSingle);
+      const n = state.schoolCount;
+      const tier = getGroupTier(n);
+
+      const perSchoolFinal = Math.round(discountedSingle * tier.multiplier);
+      const groupContractFinal = perSchoolFinal * n;
+      const groupWithoutGroupDiscount = discountedSingle * n;
+      const perSchoolGroupSavings = Math.max(0, discountedSingle - perSchoolFinal);
+      const groupTotalSavings = Math.max(0, groupWithoutGroupDiscount - groupContractFinal);
+
+      return {
+        count,
+        days,
+        originalSingle,
+        discountedSingle,
+        featureSavings,
+        n,
+        tier,
+        perSchoolFinal,
+        groupContractFinal,
+        groupWithoutGroupDiscount,
+        perSchoolGroupSavings,
+        groupTotalSavings
+      };
+    }
+
+    /* =========================================================================
+       ساخت یک‌باره DOM مراحل ۱ تا ۷ (برای صفر پرش روی کلیک)
+       ========================================================================= */
+    function renderBadgeHTML(badge) {
+      const styles = {
+        amber: 'bg-amber-50 text-amber-800 border-amber-200',
+        emerald: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+        blue: 'bg-blue-50 text-blue-700 border-blue-200'
+      };
+      return `<span class="px-2 py-0.5 rounded-full border text-[10.5px] font-bold ${styles[badge.tone] || styles.blue}">${badge.text}</span>`;
+    }
+
+    function buildStepsDOM() {
+      const container = document.getElementById('steps-container');
+
+      container.innerHTML = CONFIG.steps.map(step => {
+        const cardsHTML = step.features.map(f => {
+          const finalPrice = getFinalPrice(f);
+          const hasDiscount = f.discountPercent > 0;
+          const isLocked = Boolean(f.locked);
+          const badgesHTML = (f.badges || []).map(renderBadgeHTML).join('');
+
+          const miniPreviewHTML = f.miniPreview ? `
+            <div class="mt-2 inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200/80 text-[11px] font-bold">
+              <span class="text-emerald-700">ابتدا ✓</span>
+              <span class="text-slate-300">|</span>
+              <span class="text-emerald-700">میانه ✓</span>
+              <span class="text-slate-300">|</span>
+              <span class="text-rose-600">پایان ✗</span>
+            </div>
+          ` : '';
+
+          const dependsHTML = f.dependsNote ? `
+            <div class="mt-1.5 text-[11px] font-semibold text-blue-700 flex items-center gap-1">
+              <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="9 10 4 15 9 20"></polyline><path d="M20 4v7a4 4 0 0 1-4 4H4"></path></svg>
+              <span>${f.dependsNote}</span>
+            </div>
+          ` : '';
+
+          return `
+            <div
+              data-feature-id="${f.id}"
+              ${isLocked ? '' : 'role="checkbox" tabindex="0" aria-checked="false"'}
+              class="option-card ${isLocked ? 'selected cursor-default' : 'cursor-pointer'} rounded-2xl p-3.5 sm:p-4 select-none flex items-start gap-3"
+            >
+              <!-- آیکون قفل/تیک -->
+              <div class="check-circle w-5 h-5 mt-0.5 rounded-md flex items-center justify-center shrink-0">
+                ${isLocked
+                  ? `<svg class="w-3.5 h-3.5 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><rect x="3" y="11" width="18" height="11" rx="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>`
+                  : `<svg class="check-icon w-3.5 h-3.5 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"></polyline></svg>`
+                }
+              </div>
+
+              <!-- محتوای کارت -->
+              <div class="flex-1 min-w-0">
+                <div class="flex items-center flex-wrap gap-1.5">
+                  <span class="text-[14.5px] sm:text-[15px] font-extrabold text-slate-900 leading-snug">${f.title}</span>
+                  ${isLocked ? `<span class="px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[10.5px] font-bold">پایه و الزامی</span>` : ''}
+                  ${badgesHTML}
+                </div>
+
+                <p class="text-xs sm:text-[13px] text-slate-600 leading-relaxed mt-1">${f.desc}</p>
+                ${miniPreviewHTML}
+                ${dependsHTML}
+
+                <!-- ردیف پایین کارت: قیمت و زمان -->
+                <div class="mt-2.5 pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
+                  <div class="flex items-baseline gap-1.5 flex-wrap">
+                    ${hasDiscount ? `<span class="text-[11px] text-slate-400 line-through">${formatPrice(f.price)}</span>` : ''}
+                    <span class="text-[13.5px] font-extrabold ${hasDiscount ? 'text-emerald-700' : 'text-slate-900'}">${formatPrice(finalPrice)}</span>
+                  </div>
+                  <span class="text-[11px] font-semibold text-slate-500 bg-slate-100 px-2 py-0.5 rounded-md shrink-0">
+                    ${toFa(f.days)} روز کاری
+                  </span>
+                </div>
+              </div>
+            </div>
+          `;
+        }).join('');
+
+        return `
+          <section data-step-view="${step.id}" class="hidden space-y-4">
+            <!-- هدر مرحله: تگ کاربرد + سوال اصلی -->
+            <div class="space-y-1.5">
+              <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 border border-blue-100 text-[11px] font-bold">
+                ${getStepIconSVG(step.icon)}
+                <span>${step.tag}</span>
+              </div>
+              <h1 class="text-lg sm:text-2xl font-extrabold text-slate-900 leading-snug">
+                ${step.question}
+              </h1>
+              <p class="text-xs sm:text-[13px] text-slate-500">${step.hint}</p>
+            </div>
+
+            <!-- لیست کارت‌های این مرحله -->
+            <div class="space-y-2.5">
+              ${cardsHTML}
+            </div>
+          </section>
+        `;
+      }).join('');
+
+      // اتصال رویداد کلیک به کارت‌های اختیاری (فقط تغییر کلاس درجا)
+      container.querySelectorAll('.option-card[role="checkbox"]').forEach(card => {
+        const id = card.dataset.featureId;
+        card.addEventListener('click', () => toggleFeatureInPlace(id));
+        card.addEventListener('keydown', e => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            toggleFeatureInPlace(id);
+          }
+        });
+      });
+    }
+
+    function buildHeaderDots() {
+      const dotsWrap = document.getElementById('header-step-dots');
+      dotsWrap.innerHTML = CONFIG.steps.map(s => `
+        <button
+          type="button"
+          data-dot-step="${s.id}"
+          title="مرحله ${toFa(s.id)}"
+          class="step-dot h-2 rounded-full transition-all duration-150"
+        ></button>
+      `).join('');
+
+      dotsWrap.querySelectorAll('.step-dot').forEach(btn => {
+        btn.addEventListener('click', () => goToStep(Number(btn.dataset.dotStep)));
+      });
+    }
+
+    /* =========================================================================
+       تغییر درجا (In-Place) بدون رندر مجدد
+       ========================================================================= */
+    function syncCardVisual(id) {
+      const card = document.querySelector(`.option-card[data-feature-id="${id}"]`);
+      if (!card) return;
+      const isSelected = state.selectedIds.has(id);
+      card.classList.toggle('selected', isSelected);
+      if (card.hasAttribute('aria-checked')) {
+        card.setAttribute('aria-checked', String(isSelected));
+      }
+    }
+
+    function toggleFeatureInPlace(id) {
+      const feat = featureMap.get(id);
+      if (!feat || feat.locked) return;
+
+      if (state.selectedIds.has(id)) {
+        state.selectedIds.delete(id);
+        syncCardVisual(id);
+
+        // اگر قابلیت دیگری به این مورد وابسته بود، آن را هم بردار
+        allFeatures.forEach(other => {
+          if (other.dependsOn === id && state.selectedIds.has(other.id)) {
+            state.selectedIds.delete(other.id);
+            syncCardVisual(other.id);
+          }
+        });
+      } else {
+        state.selectedIds.add(id);
+        syncCardVisual(id);
+
+        // اگر به قابلیت دیگری وابسته است (مثلاً AI نمره به سیستم نمرات)، آن را خودکار فعال کن
+        if (feat.dependsOn && !state.selectedIds.has(feat.dependsOn)) {
+          state.selectedIds.add(feat.dependsOn);
+          syncCardVisual(feat.dependsOn);
+          showToast('سیستم نمرات به‌عنوان پیش‌نیاز به‌صورت خودکار فعال شد.');
+        }
+      }
+
+      updateHeaderPill();
+      updateFooterButtons();
+    }
+
+    function updateHeaderPill() {
+      const calc = computeTotals();
+      document.getElementById('pill-count').textContent = toFa(calc.count);
+      document.getElementById('pill-total').textContent = formatPrice(calc.discountedSingle);
+    }
+
+    function updateFooterButtons() {
+      const stepNum = state.currentStep;
+      const prevBtn = document.getElementById('btn-prev-step');
+      const nextBtn = document.getElementById('btn-next-step');
+      const nextLabel = document.getElementById('btn-next-label');
+
+      prevBtn.classList.toggle('invisible', stepNum === 1);
+
+      if (stepNum === 1) {
+        nextLabel.textContent = 'شروع انتخاب امکانات';
+        nextBtn.className = 'flex-1 py-3 px-5 rounded-xl bg-blue-700 hover:bg-blue-800 active:scale-[0.99] text-white font-bold text-sm shadow-sm transition-all flex items-center justify-center gap-2';
+        return;
+      }
+
+      const stepObj = CONFIG.steps.find(s => s.id === stepNum);
+      const hasAnyInStep = stepObj && stepObj.features.some(f => state.selectedIds.has(f.id));
+
+      if (stepNum === 7) {
+        nextLabel.textContent = hasAnyInStep ? 'تایید و مشاهده پیش‌فاکتور' : 'رد کردن و مشاهده پیش‌فاکتور';
+        nextBtn.className = hasAnyInStep
+          ? 'flex-1 py-3 px-5 rounded-xl bg-blue-700 hover:bg-blue-800 active:scale-[0.99] text-white font-bold text-sm shadow-sm transition-all flex items-center justify-center gap-2'
+          : 'flex-1 py-3 px-5 rounded-xl bg-slate-800 hover:bg-slate-900 active:scale-[0.99] text-white font-bold text-sm shadow-sm transition-all flex items-center justify-center gap-2';
+        return;
+      }
+
+      if (hasAnyInStep) {
+        nextLabel.textContent = 'تایید و مرحله بعد';
+        nextBtn.className = 'flex-1 py-3 px-5 rounded-xl bg-blue-700 hover:bg-blue-800 active:scale-[0.99] text-white font-bold text-sm shadow-sm transition-all flex items-center justify-center gap-2';
+      } else {
+        nextLabel.textContent = 'رد کردن این بخش';
+        nextBtn.className = 'flex-1 py-3 px-5 rounded-xl bg-slate-100 hover:bg-slate-200 active:scale-[0.99] text-slate-700 border border-slate-200 font-bold text-sm transition-all flex items-center justify-center gap-2';
+      }
+    }
+
+    /* =========================================================================
+       ناوبری بین مراحل ۱ تا ۸
+       ========================================================================= */
+    function goToStep(stepNum) {
+      state.currentStep = stepNum;
+      const isInvoice = stepNum === 8;
+
+      // نمایش/مخفی مراحل ۱ تا ۷
+      document.querySelectorAll('[data-step-view]').forEach(sec => {
+        const match = Number(sec.dataset.stepView) === stepNum;
+        sec.classList.toggle('hidden', !match);
+        if (match) {
+          sec.classList.remove('step-enter');
+          void sec.offsetWidth;
+          sec.classList.add('step-enter');
+        }
+      });
+
+      // نمایش/مخفی مرحله ۸ و فوتر
+      const invSec = document.getElementById('step-8-invoice');
+      invSec.classList.toggle('hidden', !isInvoice);
+      if (isInvoice) {
+        invSec.classList.remove('step-enter');
+        void invSec.offsetWidth;
+        invSec.classList.add('step-enter');
+      }
+
+      document.getElementById('wizard-footer').classList.toggle('hidden', isInvoice);
+
+      // هدر و نوار پیشرفت
+      const pct = isInvoice ? 100 : Math.round((stepNum / 7) * 100);
+      document.getElementById('top-progress-bar').style.width = `${pct}%`;
+      document.getElementById('header-step-label').textContent = isInvoice
+        ? 'پیش‌فاکتور نهایی'
+        : `مرحله ${toFa(stepNum)} از ۷`;
+
+      document.querySelectorAll('.step-dot').forEach(dot => {
+        const s = Number(dot.dataset.dotStep);
+        const isCurrent = !isInvoice && s === stepNum;
+        const isDone = isInvoice || s < stepNum;
+        dot.className = `step-dot h-2 rounded-full transition-all duration-150 ${
+          isCurrent ? 'w-6 bg-blue-700' : isDone ? 'w-2 bg-emerald-500' : 'w-2 bg-slate-200'
+        }`;
+      });
+
+      updateHeaderPill();
+      if (isInvoice) {
+        updateInvoiceStep();
+      } else {
+        updateFooterButtons();
+      }
+
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    /* =========================================================================
+       کشوی خلاصه انتخاب‌ها (Bottom Sheet)
+       ========================================================================= */
+    function openSummarySheet() {
+      const calc = computeTotals();
+      document.getElementById('sheet-subtitle').textContent = `${toFa(calc.count)} قابلیت انتخاب‌شده • زمان اجرا: ${toFa(calc.days)} روز کاری`;
+      document.getElementById('sheet-total').textContent = formatPrice(calc.discountedSingle);
+
+      const savRow = document.getElementById('sheet-savings-row');
+      if (calc.featureSavings > 0) {
+        savRow.classList.remove('hidden');
+        document.getElementById('sheet-savings').textContent = formatPrice(calc.featureSavings);
+      } else {
+        savRow.classList.add('hidden');
+      }
+
+      const listEl = document.getElementById('sheet-items-list');
+      listEl.innerHTML = allFeatures
+        .filter(f => state.selectedIds.has(f.id))
+        .map(f => `
+          <div class="py-2 flex items-center justify-between gap-2">
+            <span class="text-slate-800 font-semibold">${f.title}</span>
+            <span class="shrink-0 font-bold ${f.discountPercent ? 'text-emerald-700' : 'text-slate-700'}">${formatPrice(getFinalPrice(f))}</span>
+          </div>
+        `).join('');
+
+      document.getElementById('summary-sheet').classList.add('is-open');
+    }
+
+    function closeSummarySheet() {
+      document.getElementById('summary-sheet').classList.remove('is-open');
+    }
+
+    /* =========================================================================
+       مرحله ۸: تخفیف چندمدرسه‌ای و تولید تصویر پیش‌فاکتور روی Canvas (2x Retina)
+       ========================================================================= */
+    function buildGroupButtons() {
+      const wrap = document.getElementById('group-buttons');
+      const items = [
+        { val: 1, title: '۱ مدرسه', sub: 'سفارش تکی' },
+        { val: 2, title: '۲ مدرسه', sub: '۴۰٪ تخفیف' },
+        { val: 3, title: '۳ مدرسه', sub: '۴۰٪ تخفیف' },
+        { val: 4, title: '۴ مدرسه', sub: '۵۰٪ تخفیف' },
+        { val: 5, title: '۵+ مدرسه', sub: '۵۰٪ تخفیف' }
+      ];
+
+      wrap.innerHTML = items.map(it => `
+        <button
+          type="button"
+          data-group-btn="${it.val}"
+          class="group-btn p-2.5 rounded-xl border text-center transition-all flex flex-col items-center justify-center"
+        >
+          <span class="text-xs font-extrabold">${it.title}</span>
+          <span class="text-[10.5px] font-semibold mt-0.5 opacity-85">${it.sub}</span>
+        </button>
+      `).join('');
+
+      wrap.querySelectorAll('.group-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const v = Number(btn.dataset.groupBtn);
+          state.schoolCount = v === 5 ? Math.max(5, state.schoolCount) : v;
+          updateInvoiceStep();
+        });
+      });
+    }
+
+    function updateInvoiceStep() {
+      const calc = computeTotals();
+
+      // استایل دکمه‌های تعداد مدارس
+      document.querySelectorAll('.group-btn').forEach(btn => {
+        const v = Number(btn.dataset.groupBtn);
+        const active = v === 5 ? state.schoolCount >= 5 : state.schoolCount === v;
+        btn.className = `group-btn p-2.5 rounded-xl border text-center transition-all flex flex-col items-center justify-center ${
+          active
+            ? 'bg-emerald-600 border-emerald-600 text-white shadow-sm'
+            : 'bg-white border-slate-200 hover:border-emerald-300 text-slate-800'
+        }`;
+      });
+
+      const extraCtrl = document.getElementById('group-extra-control');
+      extraCtrl.classList.toggle('hidden', state.schoolCount < 5);
+      extraCtrl.classList.toggle('flex', state.schoolCount >= 5);
+      document.getElementById('group-exact-count').textContent = `${toFa(state.schoolCount)} مدرسه`;
+
+      // نمایش ریاضیات شفاف
+      const box = document.getElementById('invoice-math-summary');
+      if (calc.n === 1) {
+        box.innerHTML = `
+          <div class="flex items-center justify-between text-slate-600">
+            <span>جمع پایه امکانات (${toFa(calc.count)} مورد):</span>
+            <span class="font-semibold">${formatPrice(calc.originalSingle)}</span>
+          </div>
+          ${calc.featureSavings > 0 ? `
+            <div class="flex items-center justify-between text-emerald-700 font-bold">
+              <span>تخفیف ویژه امکانات:</span>
+              <span>− ${formatPrice(calc.featureSavings)}</span>
+            </div>
+          ` : ''}
+          <div class="pt-2 border-t border-slate-200 flex items-baseline justify-between gap-2">
+            <span class="font-extrabold text-slate-900">مبلغ نهایی قابل پرداخت:</span>
+            <div class="text-left">
+              <div class="text-base font-extrabold text-blue-700">${formatPrice(calc.discountedSingle)}</div>
+              <div class="text-[11px] text-slate-500">${formatExactToman(calc.discountedSingle)}</div>
+            </div>
+          </div>
+        `;
+      } else {
+        box.innerHTML = `
+          <div class="flex items-center justify-between text-slate-600">
+            <span>هزینه تک‌مدرسه (با تخفیف امکانات):</span>
+            <span class="font-semibold">${formatPrice(calc.discountedSingle)}</span>
+          </div>
+          <div class="flex items-center justify-between text-slate-500">
+            <span>جمع ${toFa(calc.n)} مدرسه بدون تخفیف گروهی:</span>
+            <span class="line-through">${formatPrice(calc.groupWithoutGroupDiscount)}</span>
+          </div>
+          <div class="flex items-center justify-between text-emerald-700 font-bold">
+            <span>تخفیف همکاری (${toFa(calc.tier.discountPercent)}٪):</span>
+            <span>− ${formatPrice(calc.groupTotalSavings)}</span>
+          </div>
+          <div class="flex items-center justify-between text-slate-900 font-extrabold pt-2 border-t border-slate-200">
+            <span>جمع کل قرارداد (${toFa(calc.n)} مدرسه):</span>
+            <span>${formatPrice(calc.groupContractFinal)}</span>
+          </div>
+          <div class="mt-2 p-3 rounded-xl bg-emerald-600 text-white flex items-center justify-between gap-2">
+            <div>
+              <div class="text-[11px] text-emerald-100 font-semibold">سهم نهایی هر مدرسه</div>
+              <div class="text-base sm:text-lg font-extrabold mt-0.5">${formatPrice(calc.perSchoolFinal)}</div>
+            </div>
+            <div class="bg-white/15 px-2.5 py-1.5 rounded-lg text-left shrink-0">
+              <div class="text-[10px] text-emerald-100">صرفه‌جویی هر مدرسه</div>
+              <div class="text-xs font-extrabold">${formatPrice(calc.perSchoolGroupSavings)}</div>
+            </div>
+          </div>
+        `;
+      }
+
+      renderInvoiceCanvas();
+    }
+
+    function roundRect(ctx, x, y, w, h, r) {
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.arcTo(x + w, y, x + w, y + h, r);
+      ctx.arcTo(x + w, y + h, x, y + h, r);
+      ctx.arcTo(x, y + h, x, y, r);
+      ctx.arcTo(x, y, x + w, y, r);
+      ctx.closePath();
+    }
+
+    let canvasDebounce = null;
+    function scheduleCanvasUpdate() {
+      clearTimeout(canvasDebounce);
+      canvasDebounce = setTimeout(renderInvoiceCanvas, 160);
+    }
+
+    async function renderInvoiceCanvas() {
+      if (document.fonts && document.fonts.ready) {
+        await document.fonts.ready;
+      }
+
+      const calc = computeTotals();
+      const selectedList = allFeatures.filter(f => state.selectedIds.has(f.id));
+      const schoolText = state.schoolName.trim() || 'ثبت نشده';
+      const principalText = state.principalName.trim() || 'ثبت نشده';
+
+      const W = 1080;
+      const P = 56;
+      const headerH = 225;
+      const rowH = 48;
+      const listH = 54 + selectedList.length * rowH;
+      const groupH = calc.n > 1 ? 130 : 0;
+      const summaryH = calc.n > 1 ? 235 : 190;
+      const footerH = 110;
+      const H = headerH + listH + groupH + summaryH + footerH;
+
+      const scale = 2;
+      const canvas = document.createElement('canvas');
+      canvas.width = W * scale;
+      canvas.height = H * scale;
+      const ctx = canvas.getContext('2d');
+      ctx.scale(scale, scale);
+      ctx.direction = 'rtl';
+
+      // پس‌زمینه سفید
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, W, H);
+
+      // نوار کبالت بالا
+      ctx.fillStyle = '#1D4ED8';
+      ctx.fillRect(0, 0, W, 12);
+
+      // پس‌زمینه هدر
+      ctx.fillStyle = '#F8FAFC';
+      ctx.fillRect(0, 12, W, headerH - 12);
+      ctx.strokeStyle = '#E2E8F0';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(0, headerH);
+      ctx.lineTo(W, headerH);
+      ctx.stroke();
+
+      // اطلاعات هدر (راست)
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#1D4ED8';
+      ctx.font = '700 17px Vazirmatn, sans-serif';
+      ctx.fillText(CONFIG.brandName, W - P, 56);
+
+      ctx.fillStyle = '#0F172A';
+      ctx.font = '800 30px Vazirmatn, sans-serif';
+      ctx.fillText(CONFIG.invoiceTitle, W - P, 100);
+
+      ctx.fillStyle = '#334155';
+      ctx.font = '600 18px Vazirmatn, sans-serif';
+      ctx.fillText(`نام مدرسه: ${schoolText}`, W - P, 148);
+      ctx.fillText(`مدیر محترم: ${principalText}`, W - P, 182);
+
+      // اطلاعات هدر (چپ)
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#64748B';
+      ctx.font = '500 16px Vazirmatn, sans-serif';
+      ctx.fillText(`تاریخ صدور: ${getShamsiDate()}`, P, 56);
+      ctx.fillText(`تعداد امکانات: ${toFa(calc.count)} مورد`, P, 88);
+
+      ctx.fillStyle = '#059669';
+      ctx.font = '700 17px Vazirmatn, sans-serif';
+      ctx.fillText(`زمان تخمینی تحویل: ${toFa(calc.days)} روز کاری`, P, 122);
+
+      // بج کاربرد حضوری + غیرحضوری
+      ctx.fillStyle = '#EFF6FF';
+      roundRect(ctx, P, 145, 290, 36, 18);
+      ctx.fill();
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#1D4ED8';
+      ctx.font = '700 14.5px Vazirmatn, sans-serif';
+      ctx.fillText(CONFIG.usageNote, P + 145, 168);
+
+      // تیتر جدول امکانات
+      let y = headerH + 40;
+      ctx.fillStyle = '#EFF6FF';
+      roundRect(ctx, P, y - 24, W - P * 2, 38, 10);
+      ctx.fill();
+
+      ctx.textAlign = 'right';
+      ctx.fillStyle = '#1D4ED8';
+      ctx.font = '700 16px Vazirmatn, sans-serif';
+      ctx.fillText('امکانات انتخاب‌شده', W - P - 16, y);
+
+      ctx.textAlign = 'left';
+      ctx.fillText('برآورد هزینه', P + 16, y);
+
+      y += 46;
+
+      // ردیف‌های امکانات
+      selectedList.forEach((f, idx) => {
+        const finalP = getFinalPrice(f);
+
+        ctx.fillStyle = f.locked ? '#64748B' : '#1D4ED8';
+        ctx.beginPath();
+        ctx.arc(W - P - 14, y - 5, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.textAlign = 'right';
+        ctx.fillStyle = '#0F172A';
+        ctx.font = '600 16.5px Vazirmatn, sans-serif';
+        const label = f.discountPercent > 0
+          ? `${toFa(idx + 1)}. ${f.title} (${toFa(f.discountPercent)}٪ تخفیف)`
+          : `${toFa(idx + 1)}. ${f.title}`;
+        ctx.fillText(label, W - P - 28, y);
+
+        ctx.textAlign = 'left';
+        ctx.fillStyle = f.discountPercent > 0 ? '#059669' : '#0F172A';
+        ctx.font = '700 16px Vazirmatn, sans-serif';
+        ctx.fillText(formatPrice(finalP), P + 14, y);
+
+        ctx.strokeStyle = '#F1F5F9';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(P + 8, y + 16);
+        ctx.lineTo(W - P - 8, y + 16);
+        ctx.stroke();
+
+        y += rowH;
+      });
+
+      // باکس ویژه تخفیف چندمدرسه‌ای
+      if (calc.n > 1) {
+        y += 8;
+        ctx.fillStyle = '#ECFDF5';
+        ctx.strokeStyle = '#6EE7B7';
+        ctx.lineWidth = 2;
+        roundRect(ctx, P, y, W - P * 2, 110, 16);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.textAlign = 'right';
+        ctx.fillStyle = '#047857';
+        ctx.font = '800 18px Vazirmatn, sans-serif';
+        ctx.fillText(`تخفیف سفارش مشترک (${toFa(calc.n)} مدرسه همکار — ${toFa(calc.tier.discountPercent)}٪ تخفیف)`, W - P - 22, y + 38);
+
+        ctx.fillStyle = '#0F172A';
+        ctx.font = '800 22px Vazirmatn, sans-serif';
+        ctx.fillText(`سهم نهایی هر مدرسه: ${formatPrice(calc.perSchoolFinal)}`, W - P - 22, y + 82);
+
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#059669';
+        ctx.font = '700 16px Vazirmatn, sans-serif';
+        ctx.fillText(`صرفه‌جویی هر مدرسه: ${formatPrice(calc.perSchoolGroupSavings)}`, P + 22, y + 82);
+
+        y += 128;
+      }
+
+      // باکس جمع‌بندی نهایی سرمه‌ای
+      y += 10;
+      const boxH = calc.n > 1 ? 215 : 172;
+      ctx.fillStyle = '#0F172A';
+      roundRect(ctx, P, y, W - P * 2, boxH, 18);
+      ctx.fill();
+
+      if (calc.n === 1) {
+        ctx.textAlign = 'right';
+        ctx.fillStyle = '#CBD5E1';
+        ctx.font = '500 16px Vazirmatn, sans-serif';
+        ctx.fillText('جمع پایه امکانات:', W - P - 26, y + 40);
+        ctx.textAlign = 'left';
+        ctx.fillText(formatPrice(calc.originalSingle), P + 26, y + 40);
+
+        ctx.textAlign = 'right';
+        ctx.fillStyle = '#34D399';
+        ctx.fillText('سود شما از تخفیف‌ها:', W - P - 26, y + 72);
+        ctx.textAlign = 'left';
+        ctx.fillText(formatPrice(calc.featureSavings), P + 26, y + 72);
+
+        ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+        ctx.beginPath();
+        ctx.moveTo(P + 26, y + 94);
+        ctx.lineTo(W - P - 26, y + 94);
+        ctx.stroke();
+
+        ctx.textAlign = 'right';
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = '800 21px Vazirmatn, sans-serif';
+        ctx.fillText('مبلغ نهایی قابل پرداخت:', W - P - 26, y + 136);
+
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#38BDF8';
+        ctx.font = '800 24px Vazirmatn, sans-serif';
+        ctx.fillText(formatPrice(calc.discountedSingle), P + 26, y + 132);
+
+        ctx.fillStyle = '#94A3B8';
+        ctx.font = '500 14px Vazirmatn, sans-serif';
+        ctx.fillText(formatExactToman(calc.discountedSingle), P + 26, y + 156);
+      } else {
+        ctx.textAlign = 'right';
+        ctx.fillStyle = '#CBD5E1';
+        ctx.font = '500 15.5px Vazirmatn, sans-serif';
+        ctx.fillText('هزینه تک‌مدرسه (با تخفیف امکانات):', W - P - 26, y + 38);
+        ctx.textAlign = 'left';
+        ctx.fillText(formatPrice(calc.discountedSingle), P + 26, y + 38);
+
+        ctx.textAlign = 'right';
+        ctx.fillText(`جمع ${toFa(calc.n)} مدرسه بدون تخفیف گروهی:`, W - P - 26, y + 68);
+        ctx.textAlign = 'left';
+        ctx.fillText(formatPrice(calc.groupWithoutGroupDiscount), P + 26, y + 68);
+
+        ctx.textAlign = 'right';
+        ctx.fillStyle = '#34D399';
+        ctx.fillText(`تخفیف همکاری (${toFa(calc.n)} مدرسه):`, W - P - 26, y + 98);
+        ctx.textAlign = 'left';
+        ctx.fillText(formatPrice(calc.groupTotalSavings), P + 26, y + 98);
+
+        ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+        ctx.beginPath();
+        ctx.moveTo(P + 26, y + 118);
+        ctx.lineTo(W - P - 26, y + 118);
+        ctx.stroke();
+
+        ctx.textAlign = 'right';
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = '800 21px Vazirmatn, sans-serif';
+        ctx.fillText(`جمع کل قرارداد (${toFa(calc.n)} مدرسه):`, W - P - 26, y + 162);
+
+        ctx.textAlign = 'left';
+        ctx.fillStyle = '#38BDF8';
+        ctx.font = '800 24px Vazirmatn, sans-serif';
+        ctx.fillText(formatPrice(calc.groupContractFinal), P + 26, y + 158);
+
+        ctx.fillStyle = '#94A3B8';
+        ctx.font = '500 14px Vazirmatn, sans-serif';
+        ctx.fillText(formatExactToman(calc.groupContractFinal), P + 26, y + 184);
+      }
+
+      // فوتر
+      y += boxH + 40;
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#64748B';
+      ctx.font = '500 14.5px Vazirmatn, sans-serif';
+      ctx.fillText(CONFIG.disclaimer, W / 2, y);
+
+      ctx.fillStyle = '#94A3B8';
+      ctx.font = '500 13.5px Vazirmatn, sans-serif';
+      ctx.fillText('لطفاً این تصویر را برای هماهنگی نهایی و شروع پروژه ارسال فرمایید.', W / 2, y + 28);
+
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.94);
+      state.lastInvoiceUrl = dataUrl;
+      document.getElementById('invoice-preview-img').src = dataUrl;
+    }
+
+    function downloadJPG() {
+      if (!state.lastInvoiceUrl) return;
+      const a = document.createElement('a');
+      a.download = 'pish-factor-school.jpg';
+      a.href = state.lastInvoiceUrl;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      showToast('تصویر پیش‌فاکتور (JPG) دانلود شد.');
+    }
+
+    function copySummaryText() {
+      const calc = computeTotals();
+      let txt = `${CONFIG.invoiceTitle}\n`;
+      if (state.schoolName.trim()) txt += `مدرسه: ${state.schoolName.trim()}\n`;
+      if (state.principalName.trim()) txt += `مدیر محترم: ${state.principalName.trim()}\n`;
+      txt += `تاریخ: ${getShamsiDate()}\n`;
+      txt += `امکانات انتخاب‌شده (${toFa(calc.count)} مورد):\n`;
+
+      allFeatures.filter(f => state.selectedIds.has(f.id)).forEach((f, idx) => {
+        txt += `${toFa(idx + 1)}. ${f.title} — ${formatPrice(getFinalPrice(f))}\n`;
+      });
+
+      txt += `----------------\n`;
+      txt += `زمان تخمینی تحویل: ${toFa(calc.days)} روز کاری\n`;
+      if (calc.n > 1) {
+        txt += `سفارش مشترک: ${toFa(calc.n)} مدرسه (${toFa(calc.tier.discountPercent)}٪ تخفیف همکاری)\n`;
+        txt += `سهم نهایی هر مدرسه: ${formatPrice(calc.perSchoolFinal)}\n`;
+        txt += `جمع کل قرارداد: ${formatPrice(calc.groupContractFinal)}\n`;
+      } else {
+        txt += `مبلغ نهایی: ${formatPrice(calc.discountedSingle)}\n`;
+      }
+      txt += `${CONFIG.usageNote}\n`;
+
+      const ta = document.createElement('textarea');
+      ta.value = txt;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+        showToast('متن خلاصه کپی شد! آماده ارسال در ایتا یا واتساپ.');
+      } catch (e) {
+        showToast('لطفاً تصویر پیش‌فاکتور را دانلود کنید.');
+      }
+      document.body.removeChild(ta);
+    }
+
+    /* =========================================================================
+       راه‌اندازی اولیه
+       ========================================================================= */
+    window.onload = function () {
+      buildHeaderDots();
+      buildStepsDOM();
+      buildGroupButtons();
+
+      // ناوبری فوتر
+      document.getElementById('btn-prev-step').addEventListener('click', () => {
+        if (state.currentStep > 1) goToStep(state.currentStep - 1);
+      });
+      document.getElementById('btn-next-step').addEventListener('click', () => {
+        if (state.currentStep < 8) goToStep(state.currentStep + 1);
+      });
+      document.getElementById('btn-edit-from-invoice').addEventListener('click', () => goToStep(7));
+
+      // کشوی خلاصه
+      document.getElementById('btn-open-summary').addEventListener('click', openSummarySheet);
+      document.getElementById('btn-close-summary').addEventListener('click', closeSummarySheet);
+      document.getElementById('summary-sheet').addEventListener('click', e => {
+        if (e.target.id === 'summary-sheet') closeSummarySheet();
+      });
+      document.getElementById('btn-sheet-go-invoice').addEventListener('click', () => {
+        closeSummarySheet();
+        goToStep(8);
+      });
+
+      // فیلدهای نام مدرسه و مدیر
+      document.getElementById('input-school-name').addEventListener('input', e => {
+        state.schoolName = e.target.value;
+        scheduleCanvasUpdate();
+      });
+      document.getElementById('input-principal-name').addEventListener('input', e => {
+        state.principalName = e.target.value;
+        scheduleCanvasUpdate();
+      });
+
+      // کنترلر ۵+ مدرسه
+      document.getElementById('btn-group-dec').addEventListener('click', () => {
+        state.schoolCount = Math.max(5, state.schoolCount - 1);
+        updateInvoiceStep();
+      });
+      document.getElementById('btn-group-inc').addEventListener('click', () => {
+        state.schoolCount = Math.min(20, state.schoolCount + 1);
+        updateInvoiceStep();
+      });
+
+      // دانلود و کپی
+      document.getElementById('btn-download-jpg').addEventListener('click', downloadJPG);
+      document.getElementById('btn-copy-summary').addEventListener('click', copySummaryText);
+
+      // شروع مستقیم از مرحله ۱
+      goToStep(1);
+    };
+  </script>
+</body>
+</html>
